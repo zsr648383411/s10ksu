@@ -1,31 +1,29 @@
-name: Build KernelSU-Next
+name: Build Original KernelSU
 on: [push]
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Download kernel source archive
-        run: wget https://github.com/zsr648383411/s10ksu/releases/download/v1/kernel3.tar.gz
+      - name: Clone kernel source
+        run: git clone --depth=1 https://github.com/https://github.com/zsr648383411/s10ksu
 
-      - name: Extract kernel source
-        run: tar -xf kernel3.tar.gz
+      - name: Clone Original KernelSU
+        run: git clone --depth=1 https://github.com/tiann/KernelSU KernelSU
 
-      - name: Pull KernelSU-Next
-        run: git clone https://github.com/rifsxd/KernelSU-Next.git
-
-      - name: Patch KernelSU-Next
+      - name: Patch KernelSU
         run: |
           cd kernel
-          ../KernelSU-Next/kernel/kpatch
+          cp -r ../KernelSU/kernel/* ./
+          echo "CONFIG_KSU=y" >> arch/arm64/configs/sm8150_defconfig
 
       - name: Download Clang
         run: |
-          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_clang_kernel clang
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_clang_kernel_stable clang
           echo "$PWD/clang/bin" >> $GITHUB_PATH
 
-      - name: Compile kernel
+      - name: Build
         run: |
           cd kernel
-          make sm8150_defconfig
-          make -j$(nproc)
+          make O=out ARCH=arm64 sm8150_defconfig
+          make O=out ARCH=arm64 -j$(nproc) CC=clang
