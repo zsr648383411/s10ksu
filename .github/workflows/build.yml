@@ -1,0 +1,19 @@
+name: Build S10 4.14.190 Original KernelSU
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download kernel3.tar.gz from Release v1
+        run: wget https://github.com/zsr648383411/s10ksu/releases/download/v1/kernel3.tar.gz
+
+      - name: Decompress kernel source
+        run: tar -xf kernel3.tar.gz
+
+      - name: Clone Original KernelSU
+        run: git clone https://github.com/tiann/KernelSU.git
+
+      - name: Inject KernelSU into kernel
+        run:
