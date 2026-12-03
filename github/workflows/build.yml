@@ -1,0 +1,220 @@
+name: build-kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      ksu:
+        description: "集成 KernelSU-Next (yes/no)"
+        default: "yes"
+      ksu_ref:
+        description: "KernelSU-Next ref（tag 或分支）"
+        default: "v3.4.0-legacy"
+      manager_tag:
+        description: "管理器 APK 所在 release tag（要和管理器版本对应）"
+        default: "v3.4.0"
+      ksu_vernum:
+        description: "内核上报版本号，对应 APK 文件名里的数字"
+        default: "33294"
+      rkp:
+        description: "RKP 模式 off=自制内核常用 / full=需骁龙官方 clang"
+        default: "off"
+      boot_img_url:
+        description: "原厂 boot.img 直链（留空只出 Image）"
+        default: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential bc bison flex libssl-dev \
+            zip unzip curl wget cpio rsync xz-utils lz4 zstd \
+            device-tree-compiler libelf-dev libncurses-dev python3 git \
+            gcc-10-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          aarch64-linux-gnu-gcc-10 --version | head -1
+
+      - name: 拉源码 (4.14.357)
+        run: |
+          git clone --depth=1 \
+            https://github.com/fengkeqei/android_kernel_samsung_sm8150 kernel
+          git -C kernel log -1 --format='kernel: %h %ad' --date=short
+
+      - name: 集成 KernelSU-Next
+        if: inputs.ksu == 'yes'
+        env:
+          KSU_REF: ${{ inputs.ksu_ref }}
+        run: |
+          set -euo pipefail
+          git clone --depth=1 --branch "$KSU_REF" \
+            https://github.com/KernelSU-Next/KernelSU-Next .ksu
+          git -C .ksu log -1 --format='ksu: %h %ad %s' --date=short
+          rm -rf kernel/drivers/kernelsu
+          cp -a .ksu/kernel kernel/drivers/kernelsu
+          grep -q kernelsu kernel/drivers/Makefile || \
+            printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> kernel/drivers/Makefile
+          awk '!d && /^endmenu/ {
+                 print "source \"drivers/kernelsu/Kconfig\""; d=1
+               } { print }' kernel/drivers/Kconfig > /tmp/kconfig.new
+          mv /tmp/kconfig.new kernel/drivers/Kconfig
+          grep -n kernelsu kernel/drivers/Makefile kernel/drivers/Kconfig
+
+      - name: 取管理器证书 (size + sha256)
+        if: inputs.ksu == 'yes'
+        env:
+          MGR_TAG: ${{ inputs.manager_tag }}
+          MGR_VER: ${{ inputs.ksu_vernum }}
+        run: |
+          set -euo pipefail
+          cat > apk_cert.py <<'PY'
+          import hashlib, struct, sys
+          V2 = 0x7109871A
+          SIG = b"APK Sig Block 42"
+          u32 = lambda b, o: struct.unpack_from("<I", b, o)[0]
+          u64 = lambda b, o: struct.unpack_from("<Q", b, o)[0]
+          apk = open(sys.argv[1], "rb").read()
+          eocd = apk.rfind(b"PK\x05\x06")
+          assert eocd > 0, "no EOCD"
+          cd = u32(apk, eocd + 16)
+          assert apk[cd - 16:cd] == SIG, "没有 APK Signing Block"
+          block = u64(apk, cd - 24)
+          assert u64(apk, cd - block - 8) == block, "签名块长度不一致"
+          pos, end, v2 = cd - block, cd - 24, None
+          while pos < end:
+              plen, pid = u64(apk, pos), u32(apk, pos + 8)
+              if pid == V2:
+                  v2 = apk[pos + 12:pos + 8 + plen]
+              pos += 8 + plen
+          assert v2, "没有 v2 块"
+          i = v2.find(b"\x30\x82")
+          assert i >= 4, "v2 块里找不到 DER 证书"
+          total = 4 + struct.unpack_from(">H", v2, i + 2)[0]
+          assert u32(v2, i - 4) == total, "证书长度前缀对不上"
+          cert = v2[i:i + total]
+          print(f"{total} {hashlib.sha256(cert).hexdigest()}")
+          PY
+          APK="KernelSU_Next_${MGR_TAG}_${MGR_VER}-release.apk"
+          URL="https://github.com/KernelSU-Next/KernelSU-Next/releases/download/${MGR_TAG}/${APK}"
+          echo "[+] $URL"
+          curl -fL --retry 3 -o mgr.apk "$URL"
+          ls -l mgr.apk
+          python3 apk_cert.py mgr.apk | tee cert.txt
+          SZ=$(cut -d' ' -f1 cert.txt); HASH=$(cut -d' ' -f2 cert.txt)
+          echo "KSU_MANAGER_SIZE=$SZ" >> "$GITHUB_ENV"
+          echo "KSU_MANAGER_HASH=$HASH" >> "$GITHUB_ENV"
+
+      - name: 编译 Image
+        env:
+          RKP_MODE: ${{ inputs.rkp }}
+          KSU_VER: ${{ inputs.ksu_vernum }}
+          MGR_TAG: ${{ inputs.manager_tag }}
+        run: |
+          set -euo pipefail
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CC=aarch64-linux-gnu-gcc-10
+          export LD=aarch64-linux-gnu-ld
+          export KBUILD_BUILD_USER=dpi
+          export KBUILD_BUILD_HOST=21DN2A11
+          export KBUILD_BUILD_VERSION=2
+
+          make -C kernel O=out ARCH=arm64 beyond1qlte_usa_single_defconfig
+
+          CFG=kernel/scripts/config
+          if [ -d kernel/drivers/kernelsu ]; then
+            $CFG --file out/.config \
+              -e KPROBES -e KPROBE_EVENTS -e KRETPROBES \
+              -e TRACEPOINTS -e FTRACE -e KSU
+          fi
+          if [ "${RKP_MODE}" = "off" ]; then
+            $CFG --file out/.config \
+              -d RKP_CFP -d RKP_CFP_JOPP -d RKP_CFP_ROPP -d RKP_CFP_ROPP_SYSREGKEY \
+              -d RKP_KDP -d RKP_NS_PROT -d RKP_DMAP_PROT -d SECURITY_DEFEX -d UH_RKP || true
+          fi
+          make -C kernel O=out ARCH=arm64 olddefconfig
+
+          echo "---- 关键配置 ----"
+          grep -E '^(CONFIG_KSU|CONFIG_KPROBES|CONFIG_KRETPROBES|CONFIG_FTRACE|CONFIG_TRACEPOINTS|CONFIG_RKP_CFP|CONFIG_RKP_KDP|CONFIG_SECURITY_DEFEX)=' out/.config || true
+
+          EXTRA=""
+          if [ -d kernel/drivers/kernelsu ]; then
+            EXTRA="KSU_VERSION_OVERRIDE=${KSU_VER} KSU_VERSION_TAG_OVERRIDE=${MGR_TAG}"
+            EXTRA="$EXTRA KSU_NEXT_MANAGER_SIZE=${KSU_MANAGER_SIZE:-0}"
+            EXTRA="$EXTRA KSU_NEXT_MANAGER_HASH=${KSU_MANAGER_HASH:-}"
+          fi
+          echo "[i] make vars: $EXTRA"
+
+          make -C kernel O=out ARCH=arm64 -j"$(nproc)" \
+            KCFLAGS="-Wno-error -fcommon" $EXTRA Image
+          ls -l out/arch/arm64/boot/Image
+          md5sum out/arch/arm64/boot/Image
+
+      - name: 打包 boot.img
+        if: inputs.boot_img_url != ''
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o stock_boot.img "${{ inputs.boot_img_url }}"
+          cat > pack_boot.py <<'PY'
+          import argparse, struct, sys
+          MAGIC=b"ANDROID!"; UNCOMP=b"UNCOMPRESSED_IMG"; FDT=b"\xd0\x0d\xfe\xed"
+          def align(n,p): return (n+p-1)//p*p
+          def parse_size(s):
+              s=s.strip().upper(); m=1
+              if s.endswith("M"): m,s=1048576,s[:-1]
+              elif s.endswith("K"): m,s=1024,s[:-1]
+              return int(float(s)*m)
+          def find_dtb(b,min_off):
+              end=len(b); starts=[]; off=end
+              while True:
+                  hit=None
+                  for c in range(off-4, max(min_off,0)-1, -1):
+                      if b[c:c+4]==FDT:
+                          t=struct.unpack(">I", b[c+4:c+8])[0]
+                          if 1024 < t <= 4*1024*1024 and c+t==off: hit=c; break
+                  if hit is None: break
+                  starts.append(hit); off=hit
+              return starts[-1] if starts else None
+          ap=argparse.ArgumentParser()
+          ap.add_argument("--stock",required=True); ap.add_argument("--image",required=True)
+          ap.add_argument("--out",required=True); ap.add_argument("--pad-to",default=None)
+          a=ap.parse_args()
+          st=bytearray(open(a.stock,"rb").read())
+          assert st[:8]==MAGIC, "not a boot image"
+          ks,_,rs,_,ss,_,_,ps=struct.unpack_from("<IIIIIIII",st,8)
+          print(f"[i] page={ps} kernel={ks} ramdisk={rs}")
+          off=ps; ram=off+align(ks,ps)
+          blob=bytes(st[off:off+ks]); assert blob.startswith(UNCOMP), "kernel blob is not UNCOMPRESSED_IMG"
+          hl=len(UNCOMP)+4; body=blob[hl:]
+          d=find_dtb(body,0x100)
+          assert d is not None, "no DTB tail found"
+          new=open(a.image,"rb").read()
+          nb=blob[:hl]+new+body[d:]
+          print(f"[i] new kernel blob {len(nb)} bytes (dtb {len(body)-d})")
+          hdr=bytearray(st[:ps]); struct.pack_into("<I",hdr,8,len(nb))
+          cl=hdr[64:576].split(b"\x00",1)[0].decode("ascii","replace").strip()
+          if "skip_initramfs" not in cl.split():
+              e=(cl+" skip_initramfs").strip().encode()[:511]
+              hdr[64:576]=e+b"\x00"*(512-len(e))
+          out=hdr+nb+b"\x00"*(align(len(nb),ps)-len(nb))+bytes(st[ram:])
+          tgt=parse_size(a.pad_to) if a.pad_to else max(len(out),len(st))
+          assert len(out)<=tgt, f"image {len(out)} > target {tgt}"
+          out+=b"\x00"*(tgt-len(out))
+          open(a.out,"wb").write(out); print(f"[+] {a.out}: {len(out)} bytes")
+          PY
+          python3 pack_boot.py --stock stock_boot.img \
+            --image out/arch/arm64/boot/Image --out boot-new.img --pad-to 64M
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-ksu-${{ inputs.ksu }}-rkp-${{ inputs.rkp }}
+          path: |
+            out/arch/arm64/boot/Image
+            boot-new.img
+            cert.txt
+          if-no-files-found: warn
