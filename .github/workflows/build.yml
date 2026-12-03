@@ -15,21 +15,32 @@ jobs:
       - name: Extract kernel
         run: tar -xf kernel3.tar.gz
 
-      - name: List all files (看结构)
-        run: find . -type f
-
+      - name: List all files
+        run: |
+          echo "===== 全部文件列表 ====="
+          find .
+      
       - name: Clone AnyKernel3
         run: git clone --depth=1 $ANYKERNEL_REPO ak3
       
-      - name: Replace kernel in AnyKernel3
+      - name: Find kernel file
+        id: findkrnl
         run: |
-          # 自动搜索 Image.gz-dtb
-          KERNEL_IMG=$(find . -name "Image.gz-dtb" | head -n1)
-          cp -f "$KERNEL_IMG" ak3/
+          KERNEL=$(find . -maxdepth 5 -name "Image.gz-dtb" -o -name "boot.img" | head -n1)
+          echo "KERNEL=$KERNEL"
+          echo "KERNEL=$KERNEL" >> $GITHUB_ENV
+      
+      - name: Replace kernel
+        run: |
+          if [ -z "$KERNEL" ]; then
+            echo "❌ 没有找到 Image.gz-dtb / boot.img！"
+            exit 1
+          fi
+          cp -f "$KERNEL" ak3/
           cd ak3
           zip -r ../S10-KSU-AnyKernel3.zip .
 
-      - name: Upload flashable zip
+      - name: Upload zip
         uses: actions/upload-artifact@v4
         with:
           name: S10-KSU-AK3
