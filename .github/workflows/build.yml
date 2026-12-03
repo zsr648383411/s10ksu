@@ -1,47 +1,32 @@
-name: Build S10 sm8150 Original KernelSU
+name: S10 AnyKernel3 Pack
 on: push
 
 env:
-  KERNEL_REPO: "https://github.com/zsr648383411/s10ksu"
-  KSU_REPO: "https://github.com/tiann/KernelSU"
-  KSU_TAG: "v0.9.5"
-  DEFCONFIG: "sm8150_defconfig"
-  ARCH: arm64
+  KERNEL_URL: "https://github.com/zsr648383411/s10ksu/releases/download/v1/kernel3.tar.gz"
+  ANYKERNEL_REPO: "https://github.com/osm0sis/AnyKernel3"
 
 jobs:
-  build:
+  pack:
     runs-on: ubuntu-latest
     steps:
-      - name: Install build deps
+      - name: Download kernel3.tar.gz
+        run: wget $KERNEL_URL -O kernel3.tar.gz
+
+      - name: Extract kernel
+        run: tar -xf kernel3.tar.gz
+
+      - name: Clone AnyKernel3
+        run: git clone --depth=1 $ANYKERNEL_REPO ak3
+      
+      - name: Replace kernel in AnyKernel3
         run: |
-          sudo apt update
-          sudo apt install -y git make bc libssl-dev bison flex curl
+          # 把解压出来的 Image.gz-dtb 丢进ak3里面
+          cp -f Image.gz-dtb ak3/
+          cd ak3
+          zip -r ../S10-KSU-AnyKernel3.zip .
 
-      - name: Clone kernel source
-        run: git clone --depth=1 $KERNEL_REPO kernel
-
-      - name: Clone Original KernelSU v0.9.5
-        run: git clone --depth=1 -b $KSU_TAG $KSU_REPO KernelSU
-
-      - name: Inject KernelSU
-        run: |
-          cd kernel
-          bash ../KernelSU/kernel/setup.sh
-          echo "CONFIG_KSU=y" >> arch/$ARCH/configs/$DEFCONFIG
-
-      - name: Pull proton-clang
-        run: |
-          git clone --depth=1 https://github.com/kdrag0n/proton-clang clang
-          echo "$PWD/clang/bin" >> $GITHUB_PATH
-
-      - name: Compile kernel
-        run: |
-          cd kernel
-          make O=out ARCH=$ARCH $DEFCONFIG
-          make O=out ARCH=$ARCH -j$(nproc) CC=clang LD=ld.lld
-
-      - name: Upload kernel artifact
+      - name: Upload flashable zip
         uses: actions/upload-artifact@v4
         with:
-          name: S10-KSU-Image
-          path: kernel/out/arch/$ARCH/boot/Image.gz-dtb
+          name: S10-KSU-AK3
+          path: S10-KSU-AnyKernel3.zip
