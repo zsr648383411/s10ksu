@@ -1,7 +1,31 @@
-name: Test
+name: Build KernelSU-Next
 on: [push]
+
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "ok"
+      - name: Download kernel source archive
+        run: wget https://github.com/zsr648383411/s10ksu/releases/download/v1/kernel3.tar.gz
+
+      - name: Extract kernel source
+        run: tar -xf kernel3.tar.gz
+
+      - name: Pull KernelSU-Next
+        run: git clone https://github.com/rifsxd/KernelSU-Next.git
+
+      - name: Patch KernelSU-Next
+        run: |
+          cd kernel
+          ../KernelSU-Next/kernel/kpatch
+
+      - name: Download Clang
+        run: |
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_clang_kernel clang
+          echo "$PWD/clang/bin" >> $GITHUB_PATH
+
+      - name: Compile kernel
+        run: |
+          cd kernel
+          make sm8150_defconfig
+          make -j$(nproc)
