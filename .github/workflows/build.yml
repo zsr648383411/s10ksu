@@ -15,13 +15,17 @@ jobs:
       - name: Extract kernel
         run: tar -xf kernel3.tar.gz
 
+      - name: List all files (看结构)
+        run: find . -type f
+
       - name: Clone AnyKernel3
         run: git clone --depth=1 $ANYKERNEL_REPO ak3
       
       - name: Replace kernel in AnyKernel3
         run: |
-          # 把解压出来的 Image.gz-dtb 丢进ak3里面
-          cp -f Image.gz-dtb ak3/
+          # 自动搜索 Image.gz-dtb
+          KERNEL_IMG=$(find . -name "Image.gz-dtb" | head -n1)
+          cp -f "$KERNEL_IMG" ak3/
           cd ak3
           zip -r ../S10-KSU-AnyKernel3.zip .
 
