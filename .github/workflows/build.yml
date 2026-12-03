@@ -1,29 +1,42 @@
-name: Build Original KernelSU
-on: [push]
+name: Build S10 sm8150 Original KernelSU
+on: push
+
+env:
+  KERNEL_REPO: "https://github.com/zsr648383411/s10ksu"
+  DEFCONFIG: "sm8150_defconfig"
+  ARCH: arm64
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Install build deps
+        run: |
+          sudo apt update
+          sudo apt install -y git make bc libssl-dev bison flex
+
       - name: Clone kernel source
-        run: git clone --depth=1 https://github.com/https://github.com/zsr648383411/s10ksu
+        run: git clone --depth=1 $KERNEL_REPO kernel
 
-      - name: Clone Original KernelSU
-        run: git clone --depth=1 https://github.com/tiann/KernelSU KernelSU
-
-      - name: Patch KernelSU
+      - name: Inject Original KernelSU v0.9.5
         run: |
           cd kernel
-          cp -r ../KernelSU/kernel/* ./
-          echo "CONFIG_KSU=y" >> arch/arm64/configs/sm8150_defconfig
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s v0.9.5
+          echo "CONFIG_KSU=y" >> arch/$ARCH/configs/$DEFCONFIG
 
-      - name: Download Clang
+      - name: Pull proton-clang
         run: |
-          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_clang_kernel_stable clang
+          git clone --depth=1 https://github.com/kdrag0n/proton-clang clang
           echo "$PWD/clang/bin" >> $GITHUB_PATH
 
-      - name: Build
+      - name: Compile kernel
         run: |
           cd kernel
-          make O=out ARCH=arm64 sm8150_defconfig
-          make O=out ARCH=arm64 -j$(nproc) CC=clang
+          make O=out ARCH=$ARCH $DEFCONFIG
+          make O=out ARCH=$ARCH -j$(nproc) CC=clang LD=ld.lld
+
+      - name: Upload kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: S10-KSU-Image
+          path: kernel/out/arch/$ARCH/boot/Image.gz-dtb
