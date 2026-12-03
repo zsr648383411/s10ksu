@@ -69,7 +69,11 @@ jobs:
         env:
           MGR_TAG: ${{ inputs.manager_tag }}
           MGR_VER: ${{ inputs.ksu_vernum }}
-        run: |
+        run: |          echo "CONFIG_KERNEL_SU=y" >> kernel/arch/arm64/configs/beyond1q_defconfig
+          echo "CONFIG_KSU_MANUAL_HOOK=y" >> kernel/arch/arm64/configs/beyond1q_defconfig
+          echo "# CONFIG_KSU_KPROBES_HOOK is not set" >> kernel/arch/arm64/configs/beyond1q_defconfig
+          echo "# CONFIG_KSU_SYSCALL_TABLE_HOOK is not set" >> kernel/arch/arm64/configs/beyond1q_defconfig
+
           set -euo pipefail
           cat > apk_cert.py <<'PY'
           import hashlib, struct, sys
