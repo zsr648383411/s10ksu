@@ -3,6 +3,8 @@ on: push
 
 env:
   KERNEL_REPO: "https://github.com/zsr648383411/s10ksu"
+  KSU_REPO: "https://github.com/tiann/KernelSU"
+  KSU_TAG: "v0.9.5"
   DEFCONFIG: "sm8150_defconfig"
   ARCH: arm64
 
@@ -13,15 +15,18 @@ jobs:
       - name: Install build deps
         run: |
           sudo apt update
-          sudo apt install -y git make bc libssl-dev bison flex
+          sudo apt install -y git make bc libssl-dev bison flex curl
 
       - name: Clone kernel source
         run: git clone --depth=1 $KERNEL_REPO kernel
 
-      - name: Inject Original KernelSU v0.9.5
+      - name: Clone Original KernelSU v0.9.5
+        run: git clone --depth=1 -b $KSU_TAG $KSU_REPO KernelSU
+
+      - name: Inject KernelSU
         run: |
           cd kernel
-          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s v0.9.5
+          bash ../KernelSU/kernel/setup.sh
           echo "CONFIG_KSU=y" >> arch/$ARCH/configs/$DEFCONFIG
 
       - name: Pull proton-clang
