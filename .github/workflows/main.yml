@@ -15,27 +15,16 @@ jobs:
       - name: Pull SukiSU-Nova
         run: git clone --depth=1 https://github.com/SukiSU-Nova/SukiSU-Nova.git
 
-      - name: Inject SukiSU-Nova (manual patch, avoid internal git clone)
-        run: |
-          cd kernel
-          mkdir -p drivers/sukisu
-          cp -r ../SukiSU-Nova/kernel/* drivers/sukisu/
-          # 添加内核Kconfig和Makefile引用
-          echo "source \"drivers/sukisu/Kconfig\"" >> Kconfig
-          echo "obj-\$(CONFIG_SU) += drivers/sukisu/" >> Makefile
-
-      - name: Enable config
-        run: |
-          cd kernel
-          scripts/config -e CONFIG_SU
-          scripts/config -e CONFIG_KPROBES
-          scripts/config -e CONFIG_HAVE_KPROBES
-          scripts/config -e CONFIG_KPROBE_EVENTS || true
-
-      - name: Install Clang & LLVM
+      - name: Install Clang & LLVM & dependencies
         run: |
           sudo apt update
-          sudo apt install -y clang lld llvm binutils-aarch64-linux-gnu
+          sudo apt install -y clang lld llvm binutils-aarch64-linux-gnu bc
+
+      - name: Patch SukiSU-Nova kpatch (适配4.14)
+        run: |
+          cd kernel
+          ../SukiSU-Nova/kernel/kpatch
+          yes "" | make oldconfig
 
       - name: Disable broken drivers
         run: |
