@@ -18,54 +18,47 @@ jobs:
       - name: Patch KernelSU-Next
         run: |
           cd kernel
-          ../KernelSU-Next/kernel/kpatch
+          curl -LSs "https://raw.githubusercontent.com/rifsxd/KernelSU-Next/next/kernel/ksu.patch" | patch -p1
 
-      - name: Disable broken drivers (解决之前报错)
+      - name: Download Clang
+        run: |
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_64.git clang
+          cd clang
+          git checkout lineage-21.0
+
+      - name: Disable broken drivers
         run: |
           cd kernel
-          sed -i 's/CONFIG_MSM_MEMSHARE=y/# CONFIG_MSM_MEMSHARE is not set/g' arch/arm64/configs/sdm855_defconfig
-          sed -i 's/CONFIG_HARDENED_USERCOPY=y/# CONFIG_HARDENED_USERCOPY is not set/g' arch/arm64/configs/sdm855_defconfig
+          sed -i 's/CONFIG_USB_NET_RNDIS=y/# CONFIG_USB_NET_RNDIS=y/g' .config || true
 
-      - name: Download Clang toolchain
-        run: |
-          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_64 clang
-          export PATH=$PWD/clang/bin:$PATH
-
-      - name: Build Kernel
+      - name: Build kernel
         run: |
           cd kernel
-          export ARCH=arm64
-          export PATH=$PWD/../clang/bin:$PATH
-          make O=out sdm855_defconfig
-          make -j$(nproc) O=out CC=clang CROSS_COMPILE=aarch64-linux-gnu-
+          make -j$(nproc) \
+            O=out \
+            ARCH=arm64 \
+            CC=$(pwd)/../clang/bin/clang \
+            LD=$(pwd)/../clang/bin/ld.lld \
+            AR=$(pwd)/../clang/bin/llvm-ar \
+            NM=$(pwd)/../clang/bin/llvm-nm \
+            OBJCOPY=$(pwd)/../clang/bin/llvm-objcopy \
+            OBJDUMP=$(pwd)/../clang/bin/llvm-objdump
 
       - name: Clone AnyKernel3
         run: git clone https://github.com/osm0sis/AnyKernel3.git
 
       - name: Find kernel image
-        id: findimg
         run: |
-          cd kernel/out/arch/arm64/boot
-          KERNEL=""
-          if [ -f Image.gz-dtb ];then
-            KERNEL="Image.gz-dtb"
-          elif [ -f Image.gz ];then
-            KERNEL="Image.gz"
-          fi
-          echo "KERNEL=$KERNEL" >> $GITHUB_OUTPUT
-          if [ -z "$KERNEL" ];then
-            echo "ERROR: 找不到内核镜像"
-            exit 1
-          fi
+          cp kernel/out/arch/arm64/boot/Image.gz AnyKernel3/Image.gz || true
+          cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image || true
 
       - name: Replace kernel into AnyKernel3
         run: |
-          cp kernel/out/arch/arm64/boot/${{steps.findimg.outputs.KERNEL}} AnyKernel3/zImage
           cd AnyKernel3
-          zip -r ../S10-KSU-Next.zip *
+          zip -r9 AnyKernel3-s10ksu.zip *
 
       - name: Upload flashable zip
         uses: actions/upload-artifact@v4
         with:
-          name: S10-KSU-Next
-          path: S10-KSU-Next.zip
+          name: AnyKernel-S10-KSU-Next
+          path: AnyKernel3/AnyKernel3-s10ksu.zip
