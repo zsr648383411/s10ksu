@@ -1,4 +1,4 @@
-name: Build S10 4.14.190 KernelSU-Next
+name: Build S10 4.14.190 SukiSU-Nova
 on:
   workflow_dispatch:
 
@@ -12,18 +12,18 @@ jobs:
       - name: Extract kernel source
         run: tar -xf kernel3.tar.gz
 
-      - name: Pull KernelSU-Next
-        run: git clone https://github.com/KernelSU-Next/KernelSU-Next.git
+      - name: Pull SukiSU-Nova
+        run: git clone https://github.com/SukiSU-Nova/SukiSU-Nova.git
 
-      - name: Inject KernelSU-Next (legacy for 4.14)
+      - name: Inject SukiSU-Nova
         run: |
           cd kernel
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
+          ../SukiSU-Nova/kernel/setup.sh legacy
 
-      - name: Enable KSU & Kprobe config
+      - name: Enable config
         run: |
           cd kernel
-          scripts/config -e CONFIG_KSU
+          scripts/config -e CONFIG_SU
           scripts/config -e CONFIG_KPROBES
           scripts/config -e CONFIG_HAVE_KPROBES
           scripts/config -e CONFIG_KPROBE_EVENTS || true
@@ -62,10 +62,10 @@ jobs:
       - name: Replace kernel into AnyKernel3
         run: |
           cd AnyKernel3
-          zip -r9 AnyKernel3-s10ksu.zip *
+          zip -r9 AnyKernel3-s10-sukisu.zip *
 
       - name: Upload flashable zip
         uses: actions/upload-artifact@v4
         with:
-          name: AnyKernel-S10-KSU-Next
-          path: AnyKernel3/AnyKernel3-s10ksu.zip
+          name: AnyKernel-S10-SukiSU-Nova
+          path: AnyKernel3/AnyKernel3-s10-sukisu.zip
