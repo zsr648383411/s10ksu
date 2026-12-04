@@ -30,9 +30,9 @@ jobs:
 
       - name: Download Clang
         run: |
-          wget https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r450784e.tar.gz
-          mkdir -p clang
-          tar -xf clang-r450784e.tar.gz -C clang
+          wget https://github.com/llvm/llvm-project/releases/download/llvmorg-17.0.6/clang+llvm-17.0.6-x86_64-linux-gnu.tar.xz
+          tar -xf clang+llvm-17.0.6-x86_64-linux-gnu.tar.xz
+          mv clang+llvm-17.0.6-x86_64-linux-gnu clang
 
       - name: Disable broken drivers
         run: |
