@@ -13,12 +13,16 @@ jobs:
         run: tar -xf kernel3.tar.gz
 
       - name: Pull SukiSU-Nova
-        run: git clone https://github.com/SukiSU-Nova/SukiSU-Nova.git
+        run: git clone --depth=1 https://github.com/SukiSU-Nova/SukiSU-Nova.git
 
-      - name: Inject SukiSU-Nova
+      - name: Inject SukiSU-Nova (manual patch, avoid internal git clone)
         run: |
           cd kernel
-          ../SukiSU-Nova/kernel/setup.sh legacy
+          mkdir -p drivers/sukisu
+          cp -r ../SukiSU-Nova/kernel/* drivers/sukisu/
+          # 添加内核Kconfig和Makefile引用
+          echo "source \"drivers/sukisu/Kconfig\"" >> Kconfig
+          echo "obj-\$(CONFIG_SU) += drivers/sukisu/" >> Makefile
 
       - name: Enable config
         run: |
@@ -52,20 +56,19 @@ jobs:
             OBJDUMP=llvm-objdump
 
       - name: Clone AnyKernel3
-        run: git clone https://github.com/osm0sis/AnyKernel3.git
+        run: git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git
 
-      - name: Find kernel image
+      - name: Copy kernel image
         run: |
-          cp kernel/out/arch/arm64/boot/Image.gz AnyKernel3/Image.gz || true
-          cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image || true
+          cp kernel/out/arch/arm64/boot/Image.gz AnyKernel3/Image.gz || cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
 
-      - name: Replace kernel into AnyKernel3
+      - name: Zip AnyKernel
         run: |
           cd AnyKernel3
-          zip -r9 AnyKernel3-s10-sukisu.zip *
+          zip -r9 ../S10-SukiSU-Nova.zip *
 
-      - name: Upload flashable zip
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AnyKernel-S10-SukiSU-Nova
-          path: AnyKernel3/AnyKernel3-s10-sukisu.zip
+          name: S10-SukiSU-Nova
+          path: S10-SukiSU-Nova.zip
