@@ -1,48 +1,71 @@
-      - name: 编译 Image
-        env:
-          RKP_MODE: ${{ inputs.rkp }}
-          KSU_VER: ${{ inputs.ksu_vernum }}
-          MGR_TAG: ${{ inputs.manager_tag }}
+name: Build S10 4.14.190 KernelSU-Next
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download kernel source archive
+        run: wget https://github.com/zsr648383411/s10ksu/releases/download/v1/kernel3.tar.gz
+
+      - name: Extract kernel source
+        run: tar -xf kernel3.tar.gz
+
+      - name: Pull KernelSU-Next
+        run: git clone https://github.com/rifsxd/KernelSU-Next.git
+
+      - name: Patch KernelSU-Next
         run: |
-          set -euo pipefail
+          cd kernel
+          ../KernelSU-Next/kernel/kpatch
+
+      - name: Disable broken drivers (解决之前报错)
+        run: |
+          cd kernel
+          sed -i 's/CONFIG_MSM_MEMSHARE=y/# CONFIG_MSM_MEMSHARE is not set/g' arch/arm64/configs/sdm855_defconfig
+          sed -i 's/CONFIG_HARDENED_USERCOPY=y/# CONFIG_HARDENED_USERCOPY is not set/g' arch/arm64/configs/sdm855_defconfig
+
+      - name: Download Clang toolchain
+        run: |
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_64 clang
+          export PATH=$PWD/clang/bin:$PATH
+
+      - name: Build Kernel
+        run: |
+          cd kernel
           export ARCH=arm64
-          export CROSS_COMPILE=aarch64-linux-gnu-
-          export CC=aarch64-linux-gnu-gcc-10
-          export LD=aarch64-linux-gnu-ld
-          export KBUILD_BUILD_USER=dpi
-          export KBUILD_BUILD_HOST=21DN2A11
-          export KBUILD_BUILD_VERSION=2
+          export PATH=$PWD/../clang/bin:$PATH
+          make O=out sdm855_defconfig
+          make -j$(nproc) O=out CC=clang CROSS_COMPILE=aarch64-linux-gnu-
 
-          make -C kernel O=out ARCH=arm64 beyond1qlte_usa_single_defconfig
+      - name: Clone AnyKernel3
+        run: git clone https://github.com/osm0sis/AnyKernel3.git
 
-          CFG=kernel/scripts/config
-          if [ -d kernel/drivers/kernelsu ]; then
-            $CFG --file out/.config \
-              -e KPROBES -e KPROBE_EVENTS -e KRETPROBES \
-              -e TRACEPOINTS -e FTRACE -e KSU \
-              -e KSU_MANUAL_HOOK \
-              -d KSU_KPROBES_HOOK \
-              -d KSU_SYSCALL_TABLE_HOOK
+      - name: Find kernel image
+        id: findimg
+        run: |
+          cd kernel/out/arch/arm64/boot
+          KERNEL=""
+          if [ -f Image.gz-dtb ];then
+            KERNEL="Image.gz-dtb"
+          elif [ -f Image.gz ];then
+            KERNEL="Image.gz"
           fi
-          if [ "${RKP_MODE}" = "off" ]; then
-            $CFG --file out/.config \
-              -d RKP_CFP -d RKP_CFP_JOPP -d RKP_CFP_ROPP -d RKP_CFP_ROPP_SYSREGKEY \
-              -d RKP_KDP -d RKP_NS_PROT -d RKP_DMAP_PROT -d SECURITY_DEFEX -d UH_RKP || true
+          echo "KERNEL=$KERNEL" >> $GITHUB_OUTPUT
+          if [ -z "$KERNEL" ];then
+            echo "ERROR: 找不到内核镜像"
+            exit 1
           fi
-          make -C kernel O=out ARCH=arm64 olddefconfig
 
-          echo "---- 关键配置 ----"
-          grep -E '^(CONFIG_KSU|CONFIG_KPROBES|CONFIG_KRETPROBES|CONFIG_FTRACE|CONFIG_TRACEPOINTS|CONFIG_RKP_CFP|CONFIG_RKP_KDP|CONFIG_SECURITY_DEFEX)=' out/.config || true
+      - name: Replace kernel into AnyKernel3
+        run: |
+          cp kernel/out/arch/arm64/boot/${{steps.findimg.outputs.KERNEL}} AnyKernel3/zImage
+          cd AnyKernel3
+          zip -r ../S10-KSU-Next.zip *
 
-          EXTRA=""
-          if [ -d kernel/drivers/kernelsu ]; then
-            EXTRA="KSU_VERSION_OVERRIDE=${KSU_VER} KSU_VERSION_TAG_OVERRIDE=${MGR_TAG}"
-            EXTRA="$EXTRA KSU_NEXT_MANAGER_SIZE=${KSU_MANAGER_SIZE:-0}"
-            EXTRA="$EXTRA KSU_NEXT_MANAGER_HASH=${KSU_MANAGER_HASH:-}"
-          fi
-          echo "[i] make vars: $EXTRA"
-
-          make -C kernel O=out ARCH=arm64 -j"$(nproc)" \
-            KCFLAGS="-Wno-error -fcommon" $EXTRA Image
-          ls -l out/arch/arm64/boot/Image
-          md5sum out/arch/arm64/boot/Image
+      - name: Upload flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: S10-KSU-Next
+          path: S10-KSU-Next.zip
