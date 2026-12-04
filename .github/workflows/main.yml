@@ -30,9 +30,9 @@ jobs:
 
       - name: Download Clang
         run: |
-          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_64.git clang
-          cd clang
-          git checkout lineage-21.0
+          wget https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r450784e.tar.gz
+          mkdir -p clang
+          tar -xf clang-r450784e.tar.gz -C clang
 
       - name: Disable broken drivers
         run: |
