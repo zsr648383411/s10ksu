@@ -13,12 +13,20 @@ jobs:
         run: tar -xf kernel3.tar.gz
 
       - name: Pull KernelSU-Next
-        run: git clone https://github.com/rifsxd/KernelSU-Next.git
+        run: git clone https://github.com/KernelSU-Next/KernelSU-Next.git
 
-      - name: Patch KernelSU-Next
+      - name: Inject KernelSU-Next (legacy for 4.14)
         run: |
           cd kernel
-          curl -LSs "https://raw.githubusercontent.com/rifsxd/KernelSU-Next/next/kernel/ksu.patch" | patch -p1
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
+
+      - name: Enable KSU & Kprobe config
+        run: |
+          cd kernel
+          scripts/config -e CONFIG_KSU
+          scripts/config -e CONFIG_KPROBES
+          scripts/config -e CONFIG_HAVE_KPROBES
+          scripts/config -e CONFIG_KPROBE_EVENTS || true
 
       - name: Download Clang
         run: |
