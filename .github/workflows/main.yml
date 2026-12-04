@@ -12,18 +12,15 @@ jobs:
       - name: Extract kernel source
         run: tar -xf kernel3.tar.gz
 
-      - name: Pull KernelSU-Next
-        run: git clone --depth=1 https://github.com/rifsxd/KernelSU-Next.git
-
       - name: Install dependencies
         run: |
           sudo apt update
-          sudo apt install -y clang lld llvm binutils-aarch64-linux-gnu bc
+          sudo apt install -y clang lld llvm binutils-aarch64-linux-gnu bc curl
 
-      - name: Patch KernelSU-Next (legacy kpatch for 4.14)
+      - name: Inject KernelSU-Next legacy（官方4.14注入）
         run: |
           cd kernel
-          ../KernelSU-Next/kernel/kpatch
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
           yes "" | make oldconfig
 
       - name: Disable broken drivers
@@ -61,3 +58,4 @@ jobs:
         with:
           name: S10-KSU-Next
           path: S10-KSU-Next.zip
+concurrency:
