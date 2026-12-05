@@ -1,0 +1,124 @@
+name: Build S10 G9730 Kernel
+
+# 分两步验证：
+#   step1  build_mode=stock  → 纯净内核，只验证「能开机」
+#   step2  build_mode=root   → 在验证过的基线上叠加 root 方案（可选 SUSFS）
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: '构建模式'
+        required: true
+        default: stock
+        type: choice
+        options:
+          - stock      # 纯净基线：验证能开机，无 root
+          - root       # 内建 root（KernelSU-Next / SukiSU-Nova）
+      root_solution:
+        description: 'root 方案（仅 root 模式有效）'
+        required: false
+        default: ksunext
+        type: choice
+        options:
+          - ksunext    # KernelSU-Next（推荐）
+          - sukisu     # SukiSU-Nova（你当前手机里用的分支）
+      enable_susfs:
+        description: '叠加 SUSFS 隐藏 root（仅 root 模式；使用 4.14 专用补丁）'
+        required: false
+        default: false
+        type: boolean
+      enable_kpm:
+        description: '内建 KPM（仅 root 模式；4.14 需额外回移，可能不稳定）'
+        required: false
+        default: false
+        type: boolean
+      ksu_version:
+        description: 'root 方案版本（tag/commit，留空=最新 tag）'
+        required: false
+        default: ''
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - 'patches/**'
+      - '.github/workflows/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 编译 ${{ inputs.build_mode || 'stock' }} 内核
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+
+    steps:
+      - name: 检出本仓库
+        uses: actions/checkout@v4
+
+      - name: 释放磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost \
+                      "$AGENT_TOOLSDIRECTORY" || true
+          df -h /
+
+      # 工具链约 1.1GB，缓存后每次省 5-8 分钟
+      - name: 缓存工具链
+        uses: actions/cache@v4
+        with:
+          path: toolchain
+          key: s10-toolchain-llvm10.0.6-ndkr16b-v1
+
+      - name: 编译内核
+        env:
+          BUILD_MODE: ${{ inputs.build_mode || 'stock' }}
+          ROOT_SOLUTION: ${{ inputs.root_solution || 'ksunext' }}
+          ENABLE_SUSFS: ${{ inputs.enable_susfs || 'false' }}
+          ENABLE_KPM: ${{ inputs.enable_kpm || 'false' }}
+          KSU_VERSION: ${{ inputs.ksu_version || '' }}
+        run: bash scripts/build.sh
+
+      - name: 汇总结果
+        run: |
+          {
+            echo "### 构建结果"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "|---|---|"
+            echo "| 模式 | \`${{ inputs.build_mode || 'stock' }}\` |"
+            if [ "${{ inputs.build_mode || 'stock' }}" = "root" ]; then
+              echo "| root 方案 | \`${{ inputs.root_solution || 'ksunext' }}\` |"
+              echo "| SUSFS | \`${{ inputs.enable_susfs || 'false' }}\` |"
+            fi
+            echo "| 产物 | \`$(basename "${AK3_ZIP:-unknown}")\` |"
+            echo ""
+            if [ "${{ inputs.build_mode || 'stock' }}" = "stock" ]; then
+              echo "> 这是**纯净基线**包，刷入后没有 root 属正常。确认能开机后，再用 \`root\` 模式重跑。"
+            else
+              echo "> 刷入后安装与内核**同源**的管理器，装错会显示「未安装」。"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传刷机包
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.build_mode || 'stock' }}-kernel
+          path: |
+            S10-G9730-*.zip
+            build.log
+            susfs-dryrun.log
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 编译失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-failed
+          path: |
+            build.log
+            susfs-dryrun.log
+          if-no-files-found: ignore
+          retention-days: 7
